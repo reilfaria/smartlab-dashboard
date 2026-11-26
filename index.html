@@ -484,7 +484,7 @@ button { font-family: inherit; }
         <div id="acBody"><p class="ac-msg">Memuat data…</p></div>
 
         <div class="report-foot">
-          Status AC diperkirakan dari perubahan suhu dalam ruang: suhu turun cepat hingga di bawah 28 °C berarti AC dinyalakan, suhu naik cepat atau kembali di atas 28 °C berarti AC dimatikan.
+          Status AC diperkirakan dari perubahan suhu dalam ruang: suhu dalam di bawah 28 °C berarti AC menyala dan naik kembali ke 28,5 °C atau lebih berarti AC dimatikan, dengan jam nyala/mati diambil dari titik suhu mulai turun/naik.
           Data dicatat tiap 10 menit sehingga jam nyala/mati memiliki ketelitian sekitar ±10 menit, dan toleransi 15 menit dipakai sebelum dihitung sebagai pelanggaran.
           Saat perangkat offline (abu-abu) status AC tidak diketahui sehingga tidak dihitung sebagai pelanggaran.
           <span id="acGenerated"></span>
@@ -871,19 +871,17 @@ async function downloadCSV() {
 }
 
 /* ================= LAPORAN AC MINGGUAN =================
-   AC dianggap NYALA saat suhu dalam turun >= AC_DROP_C dalam AC_WINDOW_MIN menit,
-   dan MATI saat suhu dalam naik >= AC_RISE_C dalam AC_WINDOW_MIN menit.
+   AC dianggap NYALA saat suhu dalam turun di bawah AC_ON_BELOW_C,
+   dan MATI saat suhu dalam naik lagi sampai AC_OFF_FROM_C.
+   Jam nyala/mati diambil dari titik suhu mulai turun/naik.
    Angka ambang bisa disetel di sini kalau hasil deteksi kurang pas. */
 const AC_START_MIN  = 8 * 60;    // 08.00
 const AC_END_MIN    = 16 * 60;   // 16.00
 const AC_TOL_MIN    = 15;        // toleransi sebelum dihitung melanggar
-const AC_WINDOW_MIN = 30;
-const AC_DROP_C     = 1.0;
-const AC_RISE_C     = 1.0;
-const AC_ON_MAX_C   = 28.0;      // AC hanya dianggap nyala kalau suhu dalam di bawah ini
-                                 // (penurunan suhu malam hari di atas 28 °C bukan karena AC)
+const AC_ON_BELOW_C = 28.0;      // suhu dalam < ini = AC nyala (tanpa AC ruang lab selalu >= 28 °C)
+const AC_OFF_FROM_C = 28.5;      // suhu dalam >= ini lagi = AC mati (selisih 0,5 °C mencegah status bolak-balik)
 const AC_GAP_MIN    = 40;        // jeda log lebih dari ini = data terputus (perangkat offline)
-const AC_RESUME_MAX_MIN = 180;   // setelah offline <= ini, AC boleh dianggap masih nyala kalau suhu masih di level AC
+const AC_RESUME_MAX_MIN = 180;   // offline <= ini dan AC masih nyala setelahnya = dianggap nyala terus
 
 const BULAN_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const HARI_PENDEK = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -934,8 +932,9 @@ function turnPoint(pts, i, dir) {
   return pts[k].t;
 }
 
-// hasil: { intervals: [{start, end|null}], gaps: [{start, end}] }
-// end null = masih nyala sampai sekarang. gaps = rentang perangkat offline / suhu tidak terbaca.
+// hasil: { intervals: [{start, end|null, uncertain}], gaps: [{start, end}] }
+// end null = masih nyala sampai sekarang. uncertain = jam mulai tidak pasti karena
+// AC sudah nyala saat data mulai / saat perangkat kembali online.
 function detectAC(rows, from, until) {
   const pts = rows.filter(r => r.tin != null);
   const intervals = [], gaps = [];
@@ -943,46 +942,31 @@ function detectAC(rows, from, until) {
   if (!pts.length) { gaps.push({ start: from, end: until }); return { intervals, gaps }; }
   if (pts[0].t - from > GAP) gaps.push({ start: from, end: pts[0].t });
 
-  let on = false, onAt = null, j = 0;
-  // resumeIdx: titik awal setelah offline. Kalau sejak itu suhu datar lalu naik cepat
-  // (tanda AC dimatikan), berarti AC sudah nyala sejak perangkat online -> dicatat "tidak pasti".
-  let resumeIdx = 0;
+  let on = false, onAt = null, uncertain = false;
+  if (pts[0].tin < AC_ON_BELOW_C) { on = true; onAt = pts[0].t; uncertain = true; }
+
   for (let i = 1; i < pts.length; i++) {
     const dt = pts[i].t - pts[i - 1].t;
     if (dt > GAP) {
       gaps.push({ start: pts[i - 1].t, end: pts[i].t });
-      if (on) {
-        // AC hanya dihitung nyala sampai data terakhir sebelum offline, bukan selama offline
-        intervals.push({ start: onAt, end: pts[i - 1].t });
-        // setelah data kembali, AC dianggap masih nyala hanya kalau offline-nya singkat
-        // dan suhu masih di level AC; kalau tidak, mulai lagi dari status mati
-        on = dt <= AC_RESUME_MAX_MIN * MS_MIN && pts[i].tin <= pts[i - 1].tin + AC_RISE_C && pts[i].tin < AC_ON_MAX_C;
-        onAt = on ? pts[i].t : null;
-        resumeIdx = on ? -1 : i;
-      } else {
-        const keep = resumeIdx >= 0 && dt <= AC_RESUME_MAX_MIN * MS_MIN && pts[i].tin <= pts[i - 1].tin + AC_RISE_C;
-        if (!keep) resumeIdx = i;
-      }
-      j = i;
+      const wasOn = on;
+      // AC hanya dihitung nyala sampai data terakhir sebelum offline, bukan selama offline
+      if (on) intervals.push({ start: onAt, end: pts[i - 1].t, uncertain });
+      on = pts[i].tin < AC_ON_BELOW_C;
+      onAt = on ? pts[i].t : null;
+      uncertain = on && !(wasOn && dt <= AC_RESUME_MAX_MIN * MS_MIN);
       continue;
     }
-    while (pts[i].t - pts[j].t > AC_WINDOW_MIN * MS_MIN) j++;
-    if (j === i) continue;
-    const d = pts[i].tin - pts[j].tin;
-    if (!on && d <= -AC_DROP_C && pts[i].tin < AC_ON_MAX_C) { on = true; onAt = turnPoint(pts, i, -1); resumeIdx = -1; }
-    else if (on && (d >= AC_RISE_C || pts[i].tin >= AC_ON_MAX_C)) { on = false; intervals.push({ start: onAt, end: turnPoint(pts, i, +1) }); }
-    else if (!on && d >= AC_RISE_C && resumeIdx >= 0) {
-      const endT = turnPoint(pts, i, +1);
-      const flat = pts.slice(resumeIdx, i).filter(p => p.t <= endT).map(p => p.tin);
-      // suhu stabil (rentang <= 1 °C) minimal 20 menit = ciri ruangan yang dijaga AC
-      if (flat.length >= 3 && Math.max(...flat) - Math.min(...flat) <= 1.0 && Math.max(...flat) < AC_ON_MAX_C)
-        intervals.push({ start: pts[resumeIdx].t, end: endT, uncertain: true });
-      resumeIdx = -1;
+    if (!on && pts[i].tin < AC_ON_BELOW_C) {
+      on = true; onAt = turnPoint(pts, i, -1); uncertain = false;
+    } else if (on && pts[i].tin >= AC_OFF_FROM_C) {
+      intervals.push({ start: onAt, end: turnPoint(pts, i, +1), uncertain });
+      on = false;
     }
   }
   const last = pts[pts.length - 1].t;
   const stale = until - last > GAP;
-  if (on) intervals.push({ start: onAt, end: stale ? last : null });
+  if (on) intervals.push({ start: onAt, end: stale ? last : null, uncertain });
   if (stale) gaps.push({ start: last, end: until });
   return { intervals, gaps };
 }
@@ -1004,7 +988,7 @@ function summarizeDays(weekStart, rows, intervals, gaps) {
       const a = (cs - d0) / MS_MIN, b = (ce - d0) / MS_MIN;      // menit sejak 00.00
       day.segs.push({ a, b, fromPrev: s < d0, toNext: e > d1, ongoing: !iv.end && d1 > now, uncertain: !!iv.uncertain });
       day.onMin += b - a;
-      if (!iv.uncertain) day.outMin += overlap(a, b, 0, AC_START_MIN - AC_TOL_MIN) + overlap(a, b, AC_END_MIN + AC_TOL_MIN, 1440);
+      day.outMin += overlap(a, b, 0, AC_START_MIN - AC_TOL_MIN) + overlap(a, b, AC_END_MIN + AC_TOL_MIN, 1440);
     }
     for (const g of gaps) {
       const a = Math.max(g.start, d0), b = Math.min(g.end, dEnd);
@@ -1041,8 +1025,7 @@ function segText(day) {
 function outsideNote(day) {
   const parts = [];
   for (const s of day.segs) {
-    if (s.uncertain) continue;
-    if (s.a < AC_START_MIN - AC_TOL_MIN) parts.push('nyala ' + (s.fromPrev ? 'sejak hari sebelumnya' : 'pukul ' + minToClock(s.a)));
+    if (s.a < AC_START_MIN - AC_TOL_MIN) parts.push(s.fromPrev ? 'nyala sejak hari sebelumnya' : (s.uncertain ? 'sudah nyala saat perangkat online pukul ' : 'nyala pukul ') + minToClock(s.a));
     if (s.b > AC_END_MIN + AC_TOL_MIN) parts.push(s.ongoing ? 'masih nyala lewat pukul 16.00' : s.toNext ? 'belum mati sampai tengah malam' : 'mati pukul ' + minToClock(s.b));
   }
   return parts.join(', ');
@@ -1069,7 +1052,6 @@ function timelineSVG(days) {
       return;
     }
     for (const s of d.segs) {
-      if (s.uncertain) { g += `<rect x="${x(s.a)}" y="${y + 6}" width="${Math.max(2, x(s.b) - x(s.a))}" height="14" rx="3" fill="#8f9ad6"/>`; continue; }
       const pieces = [
         [s.a, Math.min(s.b, AC_START_MIN - AC_TOL_MIN), '#b83b3b'],
         [Math.max(s.a, AC_START_MIN - AC_TOL_MIN), Math.min(s.b, AC_END_MIN + AC_TOL_MIN), '#273992'],
@@ -1119,7 +1101,7 @@ function renderACReport(days, weekRows, intervals) {
       <span><i style="background:#e3f3ea"></i>Jam yang diizinkan (08.00–16.00)</span>
       <span><i style="background:#273992"></i>AC nyala, sesuai jadwal</span>
       <span><i style="background:#b83b3b"></i>AC nyala di luar jadwal</span>
-      <span><i style="background:#8f9ad6"></i>AC sudah nyala saat perangkat kembali online (~)</span>
+      <span>~ jam mulai tidak pasti (AC sudah nyala saat perangkat kembali online)</span>
       <span><i style="background:#cdd2e1"></i>Perangkat offline, status AC tidak diketahui</span>
     </div>
     <h3>Rincian per hari</h3>

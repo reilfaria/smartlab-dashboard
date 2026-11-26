@@ -158,7 +158,8 @@ void ensSetCompensation(float tempC, float rh) {
 
 // hasil true kalau data ENS160 layak dikirim (AQI 1..5 dan status bukan "tidak valid")
 bool ensReadAll(uint16_t& eco2, uint16_t& tvoc, uint8_t& aqi, uint8_t& validity) {
-  static uint8_t deadCount = 0, rearmCount = 0;
+  static uint8_t deadCount = 0;
+  static unsigned long lastRearm = 0;
   uint8_t d[6];
   if (!ensRead(REG_STATUS, d, 6)) return false;
   validity = (d[0] >> 2) & 0x03;
@@ -167,18 +168,19 @@ bool ensReadAll(uint16_t& eco2, uint16_t& tvoc, uint8_t& aqi, uint8_t& validity)
   eco2     = d[4] | (d[5] << 8);
 
   if (aqi < 1 || aqi > 5) {        // AQI 0 = ENS160 belum/tidak sedang mengukur
-    if (++deadCount >= 3) {
+    // Coba aktifkan ulang terus (tidak pernah menyerah), paling cepat tiap 30 detik
+    // supaya sensor sempat mulai mengukur setelah di-reset.
+    if (++deadCount >= 3 && millis() - lastRearm > 30000UL) {
+      uint8_t mode = 0xFF;
+      ensRead(REG_OPMODE, &mode, 1);
+      Serial.printf("ENS160 belum mengukur (OPMODE 0x%02X), reset & aktifkan ulang mode standard...\n", (unsigned)mode);
+      ensArm(true);
+      lastRearm = millis();
       deadCount = 0;
-      if (rearmCount < 5) {
-        Serial.println("ENS160 belum mengukur, aktifkan ulang mode standard...");
-        ensArm(rearmCount >= 1);
-        rearmCount++;
-      }
     }
     return false;
   }
   deadCount = 0;
-  rearmCount = 0;
   return validity != 3;
 }
 

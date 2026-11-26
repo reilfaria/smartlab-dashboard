@@ -66,6 +66,10 @@ LOG_INTERVAL_SEC = env("LOG_INTERVAL_SEC", "600", int)  # 600s = 10 menit
 # baru dalam sekian detik - masing-masing indoor & outdoor independen,
 # jadi kalau satu ESP32 mati, yang lain tetap tampil normal.
 STALE_AFTER_SEC = 30
+# Tiap sensor juga dicek sendiri-sendiri: kalau ESP32 masih online tapi satu sensor
+# (mis. ENS160) berhenti mengirim nilai, nilainya jadi kosong setelah sekian detik,
+# bukan menampilkan angka lama terus-menerus.
+FIELD_STALE_SEC = 60
 
 # ---- watchdog: supaya Raspi tidak "nyangkut offline" sampai harus di-restart manual ----
 # Kalau upsert gagal terus selama RECONNECT_AFTER_SEC -> koneksi Supabase dibuat ulang.
@@ -148,6 +152,7 @@ shared_state = {
     "aqi": None,         # 1..5 (UBA)
     "ens_status": None,  # 0 normal, 1 warm-up, 2 initial start-up, 3 tidak valid
     "indoor_last_seen": None,
+    "field_seen": {},  # waktu terakhir tiap field indoor menerima nilai (bukan null)
     # cache buat log 10-menit
     "last_full_reading": None,
 }
@@ -185,9 +190,11 @@ def receive_indoor():
         # hanya timpa field yang memang dikirim (bukan null) - biar satu
         # sensor gagal baca di ESP32 (mis. DHT11 doang) tidak ikut
         # mengosongkan sensor lain (mis. PM2.5) yang sebenarnya berhasil
+        now = time.time()
         for key in ("pm25", "temp_in", "hum_in", "eco2", "tvoc", "aqi", "ens_status"):
             if data.get(key) is not None:
                 shared_state[key] = data.get(key)
+                shared_state["field_seen"][key] = now
         shared_state["indoor_last_seen"] = time.time()
 
     return jsonify({"status": "ok"})
@@ -211,13 +218,20 @@ def live_loop():
                 and (time.time() - shared_state["outdoor_last_seen"]) < STALE_AFTER_SEC
             )
 
-            pm25 = shared_state["pm25"] if indoor_fresh else None
-            temp_in = shared_state["temp_in"] if indoor_fresh else None
-            hum_in = shared_state["hum_in"] if indoor_fresh else None
-            eco2 = shared_state["eco2"] if indoor_fresh else None
-            tvoc = shared_state["tvoc"] if indoor_fresh else None
-            aqi = shared_state["aqi"] if indoor_fresh else None
-            ens_status = shared_state["ens_status"] if indoor_fresh else None
+            now = time.time()
+
+            def fresh(key):
+                seen = shared_state["field_seen"].get(key)
+                ok = indoor_fresh and seen is not None and now - seen < FIELD_STALE_SEC
+                return shared_state[key] if ok else None
+
+            pm25 = fresh("pm25")
+            temp_in = fresh("temp_in")
+            hum_in = fresh("hum_in")
+            eco2 = fresh("eco2")
+            tvoc = fresh("tvoc")
+            aqi = fresh("aqi")
+            ens_status = fresh("ens_status")
             temp_out = shared_state["temp_out"] if outdoor_fresh else None
             hum_out = shared_state["hum_out"] if outdoor_fresh else None
 

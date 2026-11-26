@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartLab Lab APEL — Preview Mekanisme &amp; Dokumentasi</title>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#1e293b; --panel2:#273449; --line:#334155;
+    --text:#e2e8f0; --muted:#94a3b8; --accent:#3b82f6; --accent2:#22d3ee;
+    --ok:#34d399; --warn:#fbbf24; --danger:#f87171;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:ui-sans-serif,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:linear-gradient(180deg,#0b1220 0%,#0f172a 60%);color:var(--text);line-height:1.55}
+  .wrap{max-width:1100px;margin:0 auto;padding:24px 20px 80px}
+
+  /* header */
+  header{display:flex;align-items:center;gap:14px;padding:18px 0 6px}
+  .logo{width:46px;height:46px;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+        display:grid;place-items:center;font-size:22px;font-weight:800;color:#fff}
+  header h1{font-size:22px;margin:0}
+  header p{margin:0;color:var(--muted);font-size:13px}
+  .pill{display:inline-flex;align-items:center;gap:6px;background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.4);
+        color:#93c5fd;padding:3px 10px;border-radius:999px;font-size:12px;margin-top:6px}
+
+  section{margin-top:34px}
+  h2{font-size:18px;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  h2 .num{width:26px;height:26px;border-radius:8px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:14px}
+  .sub{color:var(--muted);font-size:13.5px;margin:0 0 16px}
+
+  /* stepper */
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .step .s{font-size:12px;color:var(--accent2);font-weight:700;letter-spacing:.5px}
+  .step b{display:block;font-size:14px;margin:6px 0 4px}
+  .step span{font-size:12.5px;color:var(--muted)}
+  .step.arrow{position:relative}
+  @media(max-width:820px){.steps{grid-template-columns:repeat(2,1fr)}}
+
+  /* demo chat */
+  .demo{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:820px){.demo{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+  .card h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .chatbox{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:140px;font-size:14px}
+  .bubble{max-width:88%;padding:8px 12px;border-radius:12px;font-size:13.5px;margin-bottom:8px}
+  .bubble.user{margin-left:auto;background:var(--accent);color:#fff;border-bottom-right-radius:3px}
+  .bubble.ai{background:#0f172a;border:1px solid var(--line);color:var(--text);border-bottom-left-radius:3px}
+  .row{display:flex;gap:8px;margin-top:12px}
+  .row input{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font-size:14px}
+  .row button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer}
+  .quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .quick button{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+  .quick button:hover{color:var(--text);border-color:var(--accent)}
+
+  .json{background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;color:#7dd3fc;white-space:pre;overflow-x:auto}
+
+  .tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .tag.tool{background:rgba(59,130,246,.18);color:#93c5fd;border:1px solid rgba(59,130,246,.4)}
+  .tag.instrument{background:rgba(168,85,247,.18);color:#d8b4fe;border:1px solid rgba(168,85,247,.4)}
+  .tag.component{background:rgba(52,211,153,.18);color:#6ee7b7;border:1px solid rgba(52,211,153,.4)}
+  .tag.loan{background:rgba(251,191,36,.18);color:#fcd34d;border:1px solid rgba(251,191,36,.4)}
+  .tag.guest{background:rgba(34,211,238,.18);color:#67e8f9;border:1px solid rgba(34,211,238,.4)}
+  .tag.shift{background:rgba(244,63,94,.18);color:#fda4af;border:1px solid rgba(244,63,94,.4)}
+  .tag.overtime{background:rgba(251,146,60,.18);color:#fdba74;border:1px solid rgba(251,146,60,.4)}
+
+  .confirm{border:1px solid var(--ok);border-radius:12px;padding:12px;margin-top:10px;background:rgba(52,211,153,.07)}
+  .confirm .k{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}
+  .confirm .v{font-size:14px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+  .savebtn{margin-top:10px;background:var(--ok);color:#052e1c;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer;width:100%}
+  .saved{margin-top:10px;font-size:13px;color:var(--muted)}
+  .saved li{margin-bottom:4px}
+
+  /* tabs kategori */
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+  .tabs button{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:7px 13px;font-size:13px;cursor:pointer}
+  .tabs button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .pane{display:none}
+  .pane.active{display:block}
+
+  /* dokumentasi card */
+  .doc{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .doc-head{display:flex;gap:14px;padding:16px;border-bottom:1px solid var(--line);align-items:center}
+  .photo{width:88px;height:88px;border-radius:12px;background:linear-gradient(135deg,#334155,#1e293b);border:1px solid var(--line);
+         display:grid;place-items:center;font-size:34px;flex:0 0 auto}
+  .doc-head h3{margin:0;font-size:17px}
+  .doc-head .meta{color:var(--muted);font-size:13px;margin-top:3px}
+  .doc-body{padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:720px){.doc-body{grid-template-columns:1fr}}
+  .field .k{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}
+  .field .v{font-size:14px;margin-top:1px}
+  .doc-side{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .doc-side h4{margin:0 0 8px;font-size:13px;color:var(--accent2)}
+  .line{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  .line:last-child{border-bottom:0}
+  .line span:first-child{color:var(--muted)}
+  .bar{height:7px;border-radius:99px;background:var(--panel2);overflow:hidden;margin-top:4px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+  .badge-ok{color:var(--ok)} .badge-warn{color:var(--warn)} .badge-danger{color:var(--danger)}
+
+  footer{margin-top:50px;color:var(--muted);font-size:12.5px;text-align:center}
+  footer a{color:#93c5fd}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">SL</div>
+    <div>
+      <h1>SmartLab — Lab APEL UNTIRTA</h1>
+      <p>Preview mekanisme pencatatan berbasis AI &amp; template dokumentasi per kategori</p>
+      <span class="pill">⚡ Prototipe visual · AI asli nanti pakai Gemini Flash</span>
+    </div>
+  </header>
+
+  <!-- ============ 1. MEKANISME ============ -->
+  <section>
+    <h2><span class="num">1</span> Alur Mekanisme</h2>
+    <p class="sub">Semua pencatatan (alat, instrumen, komponen, peminjaman, tamu, shift, jam kerja) lewat satu pintu yang sama.</p>
+    <div class="steps">
+      <div class="step"><div class="s">LANGKAH 1</div><b>💬 Ketik / ngomong</b><span>Anggota jelaskan bebas: "ada barang baru solder station merek A jumlah 1, ini fotonya".</span></div>
+      <div class="step"><div class="s">LANGKAH 2</div><b>🤖 AI klasifikasi</b><span>Gemini memetakan jadi kategori + field terstruktur (JSON), baca merek dari foto.</span></div>
+      <div class="step"><div class="s">LANGKAH 3</div><b>✅ Kartu konfirmasi</b><span>Hasil tampil sebagai kartu rapi; anggota cek &amp; koreksi sebelum disimpan.</span></div>
+      <div class="step"><div class="s">LANGKAH 4</div><b>🗄️ Simpan ke SQLite</b><span>Data masuk ke database lokal Raspi, tercatat siapa &amp; kapan (audit log).</span></div>
+    </div>
+  </section>
+
+  <!-- ============ 2. DEMO INTERAKTIF ============ -->
+  <section>
+    <h2><span class="num">2</span> Coba Sendiri (Simulasi)</h2>
+    <p class="sub">Ketik kalimat bebas atau klik contoh di bawah. Ini <b>simulasi</b> — versi aslinya memakai Gemini, hasilnya mirip seperti ini.</p>
+    <div class="demo">
+      <div class="card">
+        <h3>💬 Input</h3>
+        <div class="chatbox" id="chat"></div>
+        <div class="row">
+          <input id="inp" placeholder='contoh: "pinjam multimeter buat Adha, besok balik"'>
+          <button onclick="kirim()">Kirim</button>
+        </div>
+        <div class="quick">
+          <button onclick="isi('ini saya ada barang baru, solder station merek A, jumlah 1')">+ alat baru</button>
+          <button onclick="isi('ada osiloskop FNIRSI 1014D, perlu kalibrasi bulan depan')">+ instrumen</button>
+          <button onclick="isi('stok sensor DHT11 tinggal 3, tolong catat')">+ komponen</button>
+          <button onclick="isi('Adha pinjam multimeter, rencana kembali besok')">peminjaman</button>
+          <button onclick="isi('tamu dari Teknik Mesin, Budi, keperluan visit lab')">log tamu</button>
+          <button onclick="isi('Rizky lembur hari ini jam 5 sore sampai 8 malam, revisi PCB')">jam kerja ekstra</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>🤖 Hasil AI → konfirmasi → simpan</h3>
+        <div id="result"><div class="saved" style="margin:0">Ketik sesuatu di kiri untuk melihat hasil klasifikasi AI.</div></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>📋 Data tersimpan (simulasi SQLite)</h3>
+      <div class="saved" id="saved" style="margin:0"><em>Belum ada data.</em></div>
+    </div>
+  </section>
+
+  <!-- ============ 3. DOKUMENTASI PER KATEGORI ============ -->
+  <section>
+    <h2><span class="num">3</span> Template Dokumentasi per Kategori</h2>
+    <p class="sub">Ini tampilan "kartu detail" profesional untuk tiap jenis pencatatan — bisa di-export ke PDF/laporan.</p>
+    <div class="tabs" id="tabs">
+      <button class="active" onclick="show('tool')">🔧 Alat</button>
+      <button onclick="show('instrument')">📟 Instrumen</button>
+      <button onclick="show('component')">🧩 Komponen</button>
+      <button onclick="show('loan')">🔁 Peminjaman</button>
+      <button onclick="show('guest')">👥 Tamu</button>
+      <button onclick="show('shift')">📅 Shift</button>
+      <button onclick="show('overtime')">⏱️ Jam Ekstra</button>
+    </div>
+
+    <!-- ALAT -->
+    <div class="pane active" id="p-tool">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">🔧</div>
+          <div>
+            <span class="tag tool">ALAT / TOOL</span>
+            <h3>Solder Station</h3>
+            <div class="meta">Merek A · Model SS-01 · <span class="badge-ok">● Tersedia</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Merek / Model</div><div class="v">A · SS-01</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Nomor seri / kode</div><div class="v">SN-2026-0147</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Jumlah</div><div class="v">1 unit</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Lokasi</div><div class="v">Rak A-1, laci 2</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Kondisi</div><div class="v"><span class="badge-ok">Baik</span> · dicatat 25 Nov 2026</div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Riwayat terakhir</h4>
+            <div class="line"><span>25 Nov · Adha pinjam</span><span class="badge-ok">kembali</span></div>
+            <div class="line"><span>18 Nov · Rizky pinjam</span><span class="badge-ok">kembali</span></div>
+            <div class="line"><span>12 Nov · masuk inventaris</span><span>—</span></div>
+            <h4 style="margin-top:14px">Status ketersediaan</h4>
+            <div class="bar"><i style="width:100%"></i></div>
+            <div class="line"><span>Tersedia 1 dari 1</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- INSTRUMEN -->
+    <div class="pane" id="p-instrument">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">📟</div>
+          <div>
+            <span class="tag instrument">INSTRUMEN</span>
+            <h3>Osiloskop FNIRSI 1014D</h3>
+            <div class="meta">Merek FNIRSI · <span class="badge-warn">● Kalibrasi: 05 Des 2026</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Spesifikasi</div><div class="v">2 channel · 100 MHz · 1 GSa/s</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Kalibrasi terakhir / berikutnya</div><div class="v">05 Jun 2026 / <span class="badge-warn">05 Des 2026</span></div></div>
+            <div class="field" style="margin-top:10px"><div class="k">SOP penggunaan</div><div class="v">📄 <a style="color:#93c5fd" href="#">SOP Osiloskop Rev.2.pdf</a></div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Syarat izin</div><div class="v">Wajib izin &amp; didampingi asisten</div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Izin penggunaan bulan ini</h4>
+            <div class="line"><span>24 Nov · Adha (skripsi)</span><span class="badge-ok">selesai</span></div>
+            <div class="line"><span>26 Nov · Ilham (skripsi)</span><span class="badge-warn">terjadwal</span></div>
+            <h4 style="margin-top:14px">Kondisi</h4>
+            <div class="bar"><i style="width:92%"></i></div>
+            <div class="line"><span>Baik · 92%</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KOMPONEN -->
+    <div class="pane" id="p-component">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">🧩</div>
+          <div>
+            <span class="tag component">KOMPONEN</span>
+            <h3>Sensor Suhu &amp; Kelembapan DHT11</h3>
+            <div class="meta">Tipe: DHT11 · <span class="badge-warn">● Stok menipis</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Spesifikasi</div><div class="v">20–80% RH · 0–50 °C · 3.3–5 V</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Stok tersisa</div><div class="v">3 pcs · minimum 5 pcs</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Lokasi penyimpanan</div><div class="v">Box B-3 (komponen sensor)</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Datasheet</div><div class="v">📄 <a style="color:#93c5fd" href="#">DHT11_datasheet.pdf</a></div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Stok</h4>
+            <div class="bar"><i style="width:37%;background:linear-gradient(90deg,#fbbf24,#f87171)"></i></div>
+            <div class="line"><span>Terpakai bulan ini</span><span>4 pcs</span></div>
+            <div class="line"><span>Masuk terakhir</span><span>03 Okt 2026</span></div>
+            <h4 style="margin-top:14px">Dipakai untuk</h4>
+            <div class="line"><span>ESP32 outdoor</span><span>1 pcs</span></div>
+            <div class="line"><span>Proyek skripsi</span><span>2 pcs</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PEMINJAMAN -->
+    <div class="pane" id="p-loan">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">🔁</div>
+          <div>
+            <span class="tag loan">PEMINJAMAN</span>
+            <h3>Multimeter — Adha (TE 21)</h3>
+            <div class="meta">Dipinjam 25 Nov 2026 · <span class="badge-warn">● Masih dipinjam</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Peminjam</div><div class="v">Adha · NIM 3332xxxx · TE 21</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Alat</div><div class="v">Multimeter (SN-2026-0089) × 1</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Tanggal pinjam → rencana kembali</div><div class="v">25 Nov 2026 → 26 Nov 2026</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Keperluan</div><div class="v">Pengukuran PCB skripsi</div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Status</h4>
+            <div class="bar"><i style="width:55%"></i></div>
+            <div class="line"><span>Estimasi sisa</span><span>1 hari</span></div>
+            <div class="line"><span>Denda / pengingat</span><span class="badge-warn">otomatis besok</span></div>
+            <h4 style="margin-top:14px">Riwayat alat ini</h4>
+            <div class="line"><span>Bulan ini dipinjam</span><span>3×</span></div>
+            <div class="line"><span>Terlambat dikembalikan</span><span>0×</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAMU -->
+    <div class="pane" id="p-guest">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">👥</div>
+          <div>
+            <span class="tag guest">LOG TAMU</span>
+            <h3>Budi Santoso — Teknik Mesin</h3>
+            <div class="meta">Kunjungan 25 Nov 2026 · <span class="badge-ok">● Selesai</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Nama / Instansi</div><div class="v">Budi Santoso · Universitas Teknik Mesin</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Tujuan</div><div class="v">Visit lab / studi banding 3D printer</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Host (anggota lab)</div><div class="v">Rizky (TE 22)</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Jam masuk → keluar</div><div class="v">13.00 → 14.30 (1,5 jam)</div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Ringkasan</h4>
+            <div class="line"><span>Total tamu bulan ini</span><span>8 orang</span></div>
+            <div class="line"><span>Instansi terbanyak</span><span>Teknik Mesin</span></div>
+            <div class="line"><span>Rata-rata durasi</span><span>1,2 jam</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SHIFT -->
+    <div class="pane" id="p-shift">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">📅</div>
+          <div>
+            <span class="tag shift">SHIFT / JADWAL</span>
+            <h3>Shift Pagi — Minggu ke-4 Nov 2026</h3>
+            <div class="meta">Ruang Lab APEL · <span class="badge-ok">● Aktif</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Periode</div><div class="v">23 – 28 Nov 2026</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Shift pagi (08.00–12.00)</div><div class="v">Adha · Rizky · Syakur</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Shift siang (13.00–17.00)</div><div class="v">Ilham · Maheswara · Bagus</div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Statistik</h4>
+            <div class="line"><span>Total anggota terjadwal</span><span>14 orang</span></div>
+            <div class="line"><span>Rata-rata shift / anggota</span><span>2 / minggu</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- JAM EKSTRA -->
+    <div class="pane" id="p-overtime">
+      <div class="doc">
+        <div class="doc-head">
+          <div class="photo">⏱️</div>
+          <div>
+            <span class="tag overtime">JAM KERJA EKSTRA</span>
+            <h3>Rizky (TE 22) — Lembur</h3>
+            <div class="meta">25 Nov 2026 · <span class="badge-warn">● Menunggu approval</span></div>
+          </div>
+        </div>
+        <div class="doc-body">
+          <div>
+            <div class="field"><div class="k">Anggota</div><div class="v">Rizky · TE 22</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Tanggal &amp; jam</div><div class="v">25 Nov 2026 · 17.00 → 20.00 (3 jam)</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Alasan / aktivitas</div><div class="v">Revisi layout PCB proyek</div></div>
+            <div class="field" style="margin-top:10px"><div class="k">Status approval</div><div class="v"><span class="badge-warn">Menunggu admin</span></div></div>
+          </div>
+          <div class="doc-side">
+            <h4>Rekap bulan ini</h4>
+            <div class="line"><span>Total jam ekstra</span><span>12 jam</span></div>
+            <div class="line"><span>Anggota paling aktif</span><span>Rizky (8 jam)</span></div>
+            <div class="line"><span>Disetujui</span><span>9 jam</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Prototipe visual SmartLab Lab APEL UNTIRTA — tampilan akhir bisa disesuaikan.<br>
+    Foto asli nanti menggantikan kotak placeholder · export PDF/laporan otomatis dari data tersimpan.
+  </footer>
+</div>
+
+<script>
+  // ===== tabs =====
+  function show(id){
+    document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById('p-'+id).classList.add('active');
+  }
+
+  // ===== demo classifier (simulasi; aslinya Gemini) =====
+  const TAGS={tool:'tool',instrument:'instrument',component:'component',loan:'loan',guest:'guest',shift:'shift',overtime:'overtime'};
+  const LABEL={tool:'ALAT / TOOL',instrument:'INSTRUMEN',component:'KOMPONEN',loan:'PEMINJAMAN',guest:'LOG TAMU',shift:'SHIFT / JADWAL',overtime:'JAM KERJA EKSTRA'};
+
+  function classify(t){
+    const s=t.toLowerCase();
+    if(/pinjam|minjam|meminjam|balikin/.test(s)) return 'loan';
+    if(/tamu|guest|berkunjung|kunjungan|visit/.test(s)) return 'guest';
+    if(/shift|piket|jaga|jadwal/.test(s)) return 'shift';
+    if(/lembur|overtime|jam kerja|kerja ekstra|revisi pcb/.test(s)) return 'overtime';
+    if(/multimeter|osiloskop|oscilloscope|thermometer|termometer|suhu|function generator|power supply|psu|nanovna|teslameter|lux meter|kalibrasi/.test(s)) return 'instrument';
+    if(/sensor|resistor|kapasitor|capacitor|led|kabel|modul|esp32|arduino|atmega|dht|stok|komponen/.test(s)) return 'component';
+    return 'tool';
+  }
+  function extractName(t,cat){
+    const s=t.toLowerCase();
+    if(cat==='tool'){ if(/solder/.test(s))return 'Solder Station'; if(/obeng/.test(s))return 'Obeng'; if(/tang/.test(s))return 'Tang'; }
+    if(cat==='instrument'){ if(/osiloskop|oscilloscope/.test(s))return 'Osiloskop FNIRSI 1014D'; if(/multimeter/.test(s))return 'Multimeter'; if(/thermometer|termometer|suhu/.test(s))return 'Termometer'; }
+    if(cat==='component'){ if(/dht11/.test(s))return 'Sensor DHT11'; if(/esp32/.test(s))return 'ESP32'; }
+    return t.trim().slice(0,40)||'(nama belum jelas)';
+  }
+  function pick(reg,s){ const m=s.match(reg); return m?m[1].trim():'—'; }
+  function kirim(){
+    const el=document.getElementById('inp'); const t=el.value.trim(); if(!t)return; el.value='';
+    addBubble('user',t);
+    const cat=classify(t);
+    const data={intent:'tambah_aset',kategori:cat,
+      nama:extractName(t,cat),
+      merek:pick(/merek\s+([A-Za-z0-9\- ]+)/i,t),
+      jumlah:pick(/jumlah\s+(\d+)/i,t)||pick(/(\d+)\s*(?:pcs|buah|unit)/i,t)};
+    setTimeout(()=>{
+      addBubble('ai','Saya klasifikasikan sebagai <b>'+LABEL[cat]+'</b>.');
+      const r=document.getElementById('result');
+      r.innerHTML='<div class="k" style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px">Hasil terstruktur (JSON)</div>'
+        +'<div class="json">'+JSON.stringify(data,null,2).replace(/</g,'&lt;')+'</div>'
+        +'<div class="confirm"><div class="k">Kartu konfirmasi</div>'
+        +'<div style="margin-top:6px"><span class="tag '+data.kategori+'">'+LABEL[cat]+'</span></div>'
+        +'<div class="grid2"><div class="k">Nama</div><div class="v">'+data.nama+'</div>'
+        +'<div class="k">Merek</div><div class="v">'+(data.merek!=='—'?data.merek:'—')+'</div>'
+        +'<div class="k">Jumlah</div><div class="v">'+(data.jumlah!=='—'?data.jumlah:'—')+'</div></div>'
+        +'<button class="savebtn" onclick="simpan('+JSON.stringify(data)+')">✅ Konfirmasi &amp; Simpan</button></div>';
+    },350);
+  }
+  function addBubble(who,html){
+    const c=document.getElementById('chat');
+    const d=document.createElement('div'); d.className='bubble '+who; d.innerHTML=html; c.appendChild(d); c.scrollTop=c.scrollHeight;
+  }
+  function isi(s){ document.getElementById('inp').value=s; }
+  function simpan(d){
+    const s=document.getElementById('saved');
+    if(s.querySelector('em')) s.innerHTML='';
+    const li=document.createElement('li');
+    li.innerHTML='['+new Date().toLocaleTimeString('id-ID')+'] <span class="tag '+d.kategori+'">'+LABEL[d.kategori]+'</span> '+d.nama+(d.merek!=='—'?' (merek '+d.merek+')':'')+(d.jumlah!=='—'?' ×'+d.jumlah:'');
+    s.appendChild(li);
+    document.getElementById('result').innerHTML='<div class="saved" style="margin:0">✅ Tersimpan ke database (simulasi). Tercatat <i>siapa</i> &amp; <i>kapan</i>.</div>';
+  }
+</script>
+</body>
+</html>
