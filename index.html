@@ -417,12 +417,12 @@ button { font-family: inherit; }
         </div>
 
         <div class="panel">
-          <div class="panel-title"><h3>Gas dan senyawa organik</h3><span>sensor ENS160</span></div>
+          <div class="panel-title"><h3>Gas dan senyawa organik</h3><span>sensor SGP30</span></div>
           <div class="gas-stats">
             <div class="gas-cell"><div class="who">TVOC</div><div class="val num"><span id="val-tvoc">—</span><small>ppb</small></div><div class="sub" id="meta-tvoc"></div></div>
             <div class="gas-cell"><div class="who">Indeks kualitas udara</div><div class="val num"><span id="val-aqi">—</span><small>/ 5</small></div><div class="sub" id="meta-aqi"></div></div>
           </div>
-          <p class="gas-info">eCO2 dihitung sensor dari kadar senyawa organik (VOC) di udara, sehingga angkanya berupa perkiraan dan bukan hasil ukur CO2 langsung. Indeks 1 berarti sangat baik dan 5 berarti tidak sehat.</p>
+          <p class="gas-info">eCO2 dihitung sensor dari kadar gas H2 dan senyawa organik (VOC) di udara, sehingga angkanya berupa perkiraan dan bukan hasil ukur CO2 langsung. Indeks kualitas udara dihitung dari TVOC: 1 berarti sangat baik dan 5 berarti tidak sehat.</p>
         </div>
       </div>
 
@@ -571,7 +571,7 @@ function eco2Info(v) {
   return { text: 'Buruk', cls: 'bad', note: 'Udara pengap. Tambah ventilasi atau kurangi jumlah orang di ruang.' };
 }
 const AQI_TXT = ['', 'Sangat baik', 'Baik', 'Sedang', 'Buruk', 'Tidak sehat'];
-const ENS_STATUS_TXT = { 1: 'Sensor sedang pemanasan (±3 menit), angka belum stabil.', 2: 'Masa start-up awal sensor (±1 jam), angka belum stabil.' };
+const ENS_STATUS_TXT = { 1: 'Sensor sedang pemanasan, angka belum stabil.', 2: 'Masa kalibrasi awal sensor (±12 jam), angka belum stabil.' };
 function pinPositionCO2(v) {                    // posisi pin pada skala 400-2000
   const pct = (Math.max(400, Math.min(v, 2000)) - 400) / 1600 * 100;
   return pct + '%';
@@ -669,7 +669,7 @@ async function fetchLive() {
   if (data.pm25 == null) pin.classList.remove('on');
   else { pin.classList.add('on'); pin.style.left = pinPosition(data.pm25); }
 
-  // eCO2, TVOC, AQI (ENS160)
+  // eCO2, TVOC, AQI (SGP30)
   const co2 = eco2Info(data.eco2);
   const co2Text = fmt(data.eco2, 0);
   $('val-eco2').textContent = co2Text;

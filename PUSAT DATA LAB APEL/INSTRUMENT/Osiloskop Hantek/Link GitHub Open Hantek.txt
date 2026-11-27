@@ -1,2 +1,0 @@
-Link GitHub Open Hantek:
-https://github.com/OpenHantek/OpenHantek6022

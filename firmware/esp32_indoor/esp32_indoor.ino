@@ -1,37 +1,46 @@
 /*
-  SmartLab Lab APEL UNTIRTA - ESP32 INDOOR (PM2.5 + ENS160/AHT21)
-  Wiring ZH03B       : VCC->5V, GND->GND, TXD sensor->GPIO16, RXD sensor->GPIO17
-  Wiring ENS160+AHT21: VIN->3V3, GND->GND, SDA->GPIO21, SCL->GPIO22 (CS, ADD, INT kosong)
-  Library            : tidak perlu library tambahan (Wire bawaan Arduino-ESP32)
+  SmartLab Lab APEL UNTIRTA - ESP32 INDOOR (PM2.5 + SGP30 + AHT21)
+  Wiring ZH03B : VCC->5V, GND->GND, TXD sensor->GPIO16, RXD sensor->GPIO17
+  Wiring SGP30 : VCC->3V3, GND->GND, SDA->GPIO22, SCL->GPIO21          (I2C bus 0 / Wire)
+  Wiring AHT21 : modul ENS160+AHT21, dipakai AHT21-nya saja (ENS160 rusak, dibiarkan)
+                 VIN->3V3 (atau 5V kalau modul punya regulator), GND->GND,
+                 SDA->GPIO18, SCL->GPIO19                               (I2C bus 1 / Wire1)
+  Library      : tidak perlu library tambahan (Wire + Preferences bawaan Arduino-ESP32)
 
   Data yang dikirim ke Raspi (POST /indoor):
     temp_in, hum_in  -> dari AHT21
-    eco2 (ppm), tvoc (ppb), aqi (1..5) -> dari ENS160
-    ens_status       -> 0 normal, 1 warm-up, 2 initial start-up, 3 tidak valid
+    eco2 (ppm), tvoc (ppb) -> dari SGP30
+    aqi (1..5)       -> dihitung dari TVOC (level UBA: <=65, <=220, <=660, <=2200, >2200 ppb)
+    ens_status       -> 0 normal, 1 pemanasan (15 detik pertama), 2 kalibrasi awal (12 jam pertama)
     pm25             -> dari ZH03B
 
-  Catatan:
-  - eCO2 ENS160 adalah ESTIMASI CO2 dari kadar VOC, bukan pengukuran CO2 langsung (NDIR).
-  - Pemakaian pertama: biarkan modul menyala +-48 jam (burn-in), dan +-1 jam pertama
-    statusnya "initial start-up". Tiap dinyalakan ulang ada warm-up +-3 menit.
-  - Heater ENS160 menghangatkan board, jadi AHT21 cenderung membaca suhu lebih tinggi.
-    Bandingkan dengan termometer acuan, lalu isi TEMP_OFFSET_C / HUM_OFFSET_PCT.
+  Catatan SGP30:
+  - eCO2 SGP30 adalah ESTIMASI dari gas H2/VOC, bukan pengukuran CO2 langsung (NDIR).
+  - SGP30 wajib diukur tepat tiap 1 detik supaya algoritma baseline-nya benar, makanya
+    pembacaannya jalan di task terpisah, tidak ikut loop utama (yang lambat karena PM2.5 & HTTP).
+  - 15 detik pertama nilainya selalu 400 ppm / 0 ppb (pemanasan).
+  - Pemakaian pertama butuh +-12 jam sampai baseline stabil. Baseline disimpan ke flash
+    tiap 1 jam, jadi setelah ESP32 restart tidak mulai dari nol lagi.
 */
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ESPmDNS.h>
 #include <Wire.h>
+#include <Preferences.h>
 #include <HardwareSerial.h>
+#include <math.h>
 
 // ---------- pin ----------
-#define SDA_PIN 21
-#define SCL_PIN 22
+#define SGP_SDA_PIN 22   // SGP30 -> Wire
+#define SGP_SCL_PIN 21
+#define AHT_SDA_PIN 18   // AHT21 -> Wire1 (jalur I2C kedua)
+#define AHT_SCL_PIN 19
 #define PM_RX_PIN 16
 #define PM_TX_PIN 17
 HardwareSerial pmSerial(2);
 
-// ---------- kalibrasi AHT21 (koreksi efek panas ENS160) ----------
+// ---------- kalibrasi AHT21 ----------
 const float TEMP_OFFSET_C  = 0.0;   // contoh: -2.0 kalau AHT21 terbaca 2 C lebih tinggi
 const float HUM_OFFSET_PCT = 0.0;
 
@@ -46,51 +55,23 @@ const unsigned long SEND_INTERVAL_MS = 2000;
 
 String raspiUrl = RASPI_FALLBACK;
 
-// ================= I2C: AHT21 + ENS160 =================
+// ================= AHT21 =================
 const uint8_t AHT_ADDR = 0x38;
-uint8_t ensAddr = 0;          // 0x53 atau 0x52, diisi saat deteksi
 bool ahtOK = false;
-bool ensOK = false;
-
-const uint8_t REG_PART_ID = 0x00;
-const uint8_t REG_OPMODE  = 0x10;
-const uint8_t REG_TEMP_IN = 0x13;
-const uint8_t REG_RH_IN   = 0x15;
-const uint8_t REG_STATUS  = 0x20;  // lalu berurutan: AQI, TVOC(2 byte), eCO2(2 byte)
-
-bool i2cPresent(uint8_t addr) {
-  Wire.beginTransmission(addr);
-  return Wire.endTransmission() == 0;
-}
-
-bool ensWrite(uint8_t reg, const uint8_t* data, uint8_t len) {
-  Wire.beginTransmission(ensAddr);
-  Wire.write(reg);
-  for (uint8_t i = 0; i < len; i++) Wire.write(data[i]);
-  return Wire.endTransmission() == 0;
-}
-
-bool ensRead(uint8_t reg, uint8_t* buf, uint8_t len) {
-  Wire.beginTransmission(ensAddr);
-  Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((int)ensAddr, (int)len) != len) return false;
-  for (uint8_t i = 0; i < len; i++) buf[i] = Wire.read();
-  return true;
-}
 
 bool ahtInit() {
-  if (!i2cPresent(AHT_ADDR)) {
+  Wire1.beginTransmission(AHT_ADDR);
+  if (Wire1.endTransmission() != 0) {
     Serial.println("AHT21 : tidak terdeteksi di 0x38");
     return false;
   }
   delay(40);
-  if (Wire.requestFrom((int)AHT_ADDR, 1) != 1) return false;
-  uint8_t status = Wire.read();
+  if (Wire1.requestFrom((int)AHT_ADDR, 1) != 1) return false;
+  uint8_t status = Wire1.read();
   if (!(status & 0x08)) {          // belum terkalibrasi -> kirim perintah init
-    Wire.beginTransmission(AHT_ADDR);
-    Wire.write(0xBE); Wire.write(0x08); Wire.write(0x00);
-    Wire.endTransmission();
+    Wire1.beginTransmission(AHT_ADDR);
+    Wire1.write(0xBE); Wire1.write(0x08); Wire1.write(0x00);
+    Wire1.endTransmission();
     delay(20);
   }
   Serial.println("AHT21 : OK (0x38)");
@@ -98,16 +79,16 @@ bool ahtInit() {
 }
 
 bool ahtRead(float& tempC, float& rh) {
-  Wire.beginTransmission(AHT_ADDR);
-  Wire.write(0xAC); Wire.write(0x33); Wire.write(0x00);
-  if (Wire.endTransmission() != 0) return false;
+  Wire1.beginTransmission(AHT_ADDR);
+  Wire1.write(0xAC); Wire1.write(0x33); Wire1.write(0x00);
+  if (Wire1.endTransmission() != 0) return false;
   delay(80);
 
   uint8_t b[7];
   uint8_t tries = 0;
   do {
-    if (Wire.requestFrom((int)AHT_ADDR, 7) != 7) return false;
-    for (uint8_t i = 0; i < 7; i++) b[i] = Wire.read();
+    if (Wire1.requestFrom((int)AHT_ADDR, 7) != 7) return false;
+    for (uint8_t i = 0; i < 7; i++) b[i] = Wire1.read();
     if (!(b[0] & 0x80)) break;     // bit 7 = busy
     delay(10);
   } while (++tries < 10);
@@ -120,68 +101,147 @@ bool ahtRead(float& tempC, float& rh) {
   return true;
 }
 
-void ensSetMode(uint8_t mode) { ensWrite(REG_OPMODE, &mode, 1); }
+// ================= SGP30 =================
+const uint8_t SGP_ADDR = 0x58;
+const unsigned long SGP_EARLY_PHASE_MS  = 12UL * 3600UL * 1000UL;  // 12 jam
+const unsigned long SGP_SAVE_BASELINE_MS = 3600UL * 1000UL;        // simpan baseline tiap 1 jam
+Preferences prefs;
 
-void ensArm(bool withReset) {
-  if (withReset) { ensSetMode(0xF0); delay(200); }   // reset chip
-  ensSetMode(0x01); delay(20);                        // idle
-  ensSetMode(0x02); delay(50);                        // standard gas sensing
+volatile bool     sgpOK = false;
+volatile uint16_t sgpEco2 = 0, sgpTvoc = 0;
+volatile unsigned long sgpLastOkMs = 0;      // waktu terakhir pengukuran sukses
+volatile uint16_t sgpAbsHumidity = 0;        // kompensasi kelembapan dari AHT21 (format 8.8 g/m3)
+unsigned long sgpInitMs = 0;
+bool sgpHadBaseline = false;
+
+uint8_t sgpCrc(const uint8_t* data, uint8_t len) {
+  uint8_t crc = 0xFF;
+  for (uint8_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (uint8_t b = 0; b < 8; b++) crc = (crc & 0x80) ? (crc << 1) ^ 0x31 : (crc << 1);
+  }
+  return crc;
 }
 
-bool ensInit() {
-  if (i2cPresent(0x53)) ensAddr = 0x53;
-  else if (i2cPresent(0x52)) ensAddr = 0x52;
-  else {
-    Serial.println("ENS160: tidak terdeteksi di 0x52 / 0x53");
-    return false;
+// kirim perintah 16-bit + (opsional) beberapa word data, masing-masing diikuti CRC
+bool sgpCommand(uint16_t cmd, const uint16_t* words = nullptr, uint8_t nWords = 0) {
+  Wire.beginTransmission(SGP_ADDR);
+  Wire.write(cmd >> 8); Wire.write(cmd & 0xFF);
+  for (uint8_t i = 0; i < nWords; i++) {
+    uint8_t w[2] = { (uint8_t)(words[i] >> 8), (uint8_t)(words[i] & 0xFF) };
+    Wire.write(w[0]); Wire.write(w[1]); Wire.write(sgpCrc(w, 2));
   }
-  uint8_t id[2];
-  if (!ensRead(REG_PART_ID, id, 2)) return false;
-  uint16_t part = id[0] | (id[1] << 8);
-  if (part != 0x0160 && part != 0x0161) {
-    Serial.printf("ENS160: PART_ID 0x%04X tidak cocok\n", (unsigned)part);
-    return false;
+  return Wire.endTransmission() == 0;
+}
+
+// baca beberapa word (tiap word 2 byte + CRC), hasil false kalau CRC salah
+bool sgpReadWords(uint16_t* out, uint8_t nWords) {
+  uint8_t len = nWords * 3;
+  if (Wire.requestFrom((int)SGP_ADDR, (int)len) != len) return false;
+  for (uint8_t i = 0; i < nWords; i++) {
+    uint8_t w[2] = { (uint8_t)Wire.read(), (uint8_t)Wire.read() };
+    if (Wire.read() != sgpCrc(w, 2)) return false;
+    out[i] = ((uint16_t)w[0] << 8) | w[1];
   }
-  ensArm(false);
-  Serial.printf("ENS160: OK (0x%02X)\n", ensAddr);
   return true;
 }
 
-void ensSetCompensation(float tempC, float rh) {
-  uint16_t t = (uint16_t)((tempC + 273.15f) * 64.0f);
-  uint16_t h = (uint16_t)(rh * 512.0f);
-  uint8_t tb[2] = { (uint8_t)(t & 0xFF), (uint8_t)(t >> 8) };
-  uint8_t hb[2] = { (uint8_t)(h & 0xFF), (uint8_t)(h >> 8) };
-  ensWrite(REG_TEMP_IN, tb, 2);
-  ensWrite(REG_RH_IN, hb, 2);
-}
-
-// hasil true kalau data ENS160 layak dikirim (AQI 1..5 dan status bukan "tidak valid")
-bool ensReadAll(uint16_t& eco2, uint16_t& tvoc, uint8_t& aqi, uint8_t& validity) {
-  static uint8_t deadCount = 0;
-  static unsigned long lastRearm = 0;
-  uint8_t d[6];
-  if (!ensRead(REG_STATUS, d, 6)) return false;
-  validity = (d[0] >> 2) & 0x03;
-  aqi      = d[1] & 0x07;
-  tvoc     = d[2] | (d[3] << 8);
-  eco2     = d[4] | (d[5] << 8);
-
-  if (aqi < 1 || aqi > 5) {        // AQI 0 = ENS160 belum/tidak sedang mengukur
-    // Coba aktifkan ulang terus (tidak pernah menyerah), paling cepat tiap 30 detik
-    // supaya sensor sempat mulai mengukur setelah di-reset.
-    if (++deadCount >= 3 && millis() - lastRearm > 30000UL) {
-      uint8_t mode = 0xFF;
-      ensRead(REG_OPMODE, &mode, 1);
-      Serial.printf("ENS160 belum mengukur (OPMODE 0x%02X), reset & aktifkan ulang mode standard...\n", (unsigned)mode);
-      ensArm(true);
-      lastRearm = millis();
-      deadCount = 0;
-    }
+bool sgpInit() {
+  uint16_t serial[3];
+  if (!sgpCommand(0x3682)) {                     // get_serial_id
+    Serial.println("SGP30 : tidak terdeteksi di 0x58");
     return false;
   }
-  deadCount = 0;
-  return validity != 3;
+  delay(1);
+  if (!sgpReadWords(serial, 3)) return false;
+  if (!sgpCommand(0x2003)) return false;          // iaq_init
+  delay(10);
+  sgpInitMs = millis();
+
+  // pulihkan baseline tersimpan supaya tidak kalibrasi ulang dari nol
+  prefs.begin("sgp30", true);
+  uint16_t bEco2 = prefs.getUShort("eco2", 0), bTvoc = prefs.getUShort("tvoc", 0);
+  prefs.end();
+  sgpHadBaseline = false;
+  if (bEco2 && bTvoc) {
+    uint16_t words[2] = { bTvoc, bEco2 };         // urutan sesuai datasheet: TVOC dulu, lalu eCO2
+    if (sgpCommand(0x201E, words, 2)) {           // set_iaq_baseline
+      sgpHadBaseline = true;
+      Serial.printf("SGP30 : baseline dipulihkan (eCO2 0x%04X, TVOC 0x%04X)\n", bEco2, bTvoc);
+    }
+    delay(10);
+  }
+  Serial.printf("SGP30 : OK (serial %04X%04X%04X)\n", serial[0], serial[1], serial[2]);
+  return true;
+}
+
+void sgpSaveBaseline() {
+  uint16_t b[2];
+  if (!sgpCommand(0x2015)) return;                // get_iaq_baseline
+  delay(10);
+  if (!sgpReadWords(b, 2)) return;                // b[0] = eCO2, b[1] = TVOC
+  prefs.begin("sgp30", false);
+  prefs.putUShort("eco2", b[0]);
+  prefs.putUShort("tvoc", b[1]);
+  prefs.end();
+  Serial.printf("SGP30 : baseline disimpan (eCO2 0x%04X, TVOC 0x%04X)\n", b[0], b[1]);
+}
+
+// kelembapan absolut (g/m3) dari suhu & RH, format 8.8 fixed point untuk SGP30
+uint16_t absHumidity(float tempC, float rh) {
+  float ah = 216.7f * ((rh / 100.0f) * 6.112f * expf((17.62f * tempC) / (243.12f + tempC)) / (273.15f + tempC));
+  if (ah <= 0 || ah > 255) return 0;
+  return (uint16_t)(ah * 256.0f);
+}
+
+// task: ukur SGP30 tepat tiap 1 detik, terpisah dari loop utama
+void sgpTask(void*) {
+  TickType_t lastWake = xTaskGetTickCount();
+  uint16_t appliedHum = 0;
+  unsigned long lastSave = millis(), lastRetry = 0;
+  for (;;) {
+    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(1000));
+
+    if (!sgpOK) {                                  // coba deteksi ulang tiap 30 detik
+      if (millis() - lastRetry > 30000UL) { lastRetry = millis(); sgpOK = sgpInit(); }
+      continue;
+    }
+
+    if (sgpAbsHumidity && sgpAbsHumidity != appliedHum) {
+      uint16_t h = sgpAbsHumidity;
+      if (sgpCommand(0x2061, &h, 1)) appliedHum = h;   // set_absolute_humidity
+      delay(10);
+    }
+
+    uint16_t v[2];
+    bool ok = sgpCommand(0x2008);                  // measure_iaq
+    if (ok) { delay(12); ok = sgpReadWords(v, 2); }
+    if (ok) {
+      sgpEco2 = v[0];
+      sgpTvoc = v[1];
+      sgpLastOkMs = millis();
+    }
+
+    // simpan baseline tiap jam, setelah lewat masa kalibrasi awal (atau kalau baseline lama dipakai)
+    bool baselineReady = sgpHadBaseline || millis() - sgpInitMs > SGP_EARLY_PHASE_MS;
+    if (ok && baselineReady && millis() - lastSave > SGP_SAVE_BASELINE_MS) {
+      sgpSaveBaseline();
+      lastSave = millis();
+    }
+
+    if (!ok && millis() - sgpLastOkMs > 10000UL) {
+      Serial.println("SGP30 : gagal dibaca, coba deteksi ulang");
+      sgpOK = false;
+    }
+  }
+}
+
+uint8_t aqiFromTvoc(uint16_t tvoc) {              // level UBA (Jerman), sama seperti AQI ENS160
+  if (tvoc <= 65) return 1;
+  if (tvoc <= 220) return 2;
+  if (tvoc <= 660) return 3;
+  if (tvoc <= 2200) return 4;
+  return 5;
 }
 
 // ================= WiFi / Raspi =================
@@ -243,10 +303,15 @@ bool readPM25(int &pm25Out, unsigned long timeoutMs = 1500) {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.begin(SGP_SDA_PIN, SGP_SCL_PIN);
   Wire.setClock(100000);
+  Wire1.begin(AHT_SDA_PIN, AHT_SCL_PIN);
+  Wire1.setClock(100000);
+
   ahtOK = ahtInit();
-  ensOK = ensInit();
+  sgpOK = sgpInit();
+  xTaskCreatePinnedToCore(sgpTask, "sgp30", 4096, nullptr, 2, nullptr, 1);
+
   pmSerial.begin(9600, SERIAL_8N1, PM_RX_PIN, PM_TX_PIN);
   connectWiFi();
   MDNS.begin("esp32-indoor");
@@ -259,26 +324,27 @@ void loop() {
     resolveRaspi();
   }
 
-  // coba init ulang kalau modul sempat lepas / belum terdeteksi saat boot
-  if (!ahtOK) ahtOK = ahtInit();
-  if (!ensOK) ensOK = ensInit();
-
   float temp = NAN, hum = NAN;
+  if (!ahtOK) ahtOK = ahtInit();                 // coba init ulang kalau modul sempat lepas
   bool ahtReadOk = ahtOK && ahtRead(temp, hum);
   if (ahtReadOk) {
-    if (ensOK) ensSetCompensation(temp, hum);   // kompensasi pakai nilai mentah
+    sgpAbsHumidity = absHumidity(temp, hum);      // kompensasi SGP30 pakai nilai mentah
     temp += TEMP_OFFSET_C;
     hum  = constrain(hum + HUM_OFFSET_PCT, 0.0f, 100.0f);
   }
 
-  uint16_t eco2 = 0, tvoc = 0;
-  uint8_t aqi = 0, validity = 3;
-  bool ensReadOk = ensOK && ensReadAll(eco2, tvoc, aqi, validity);
+  // data SGP30 dianggap valid kalau ada pengukuran sukses dalam 5 detik terakhir
+  bool sgpReadOk = sgpOK && sgpLastOkMs && millis() - sgpLastOkMs < 5000UL;
+  uint16_t eco2 = sgpEco2, tvoc = sgpTvoc;
+  uint8_t aqi = aqiFromTvoc(tvoc);
+  uint8_t status = 0;
+  if (millis() - sgpInitMs < 15000UL) status = 1;                                   // pemanasan
+  else if (!sgpHadBaseline && millis() - sgpInitMs < SGP_EARLY_PHASE_MS) status = 2; // kalibrasi awal
 
   int pm25 = -1;
   bool pmOk = readPM25(pm25);
 
-  if (ahtReadOk || ensReadOk || pmOk) {
+  if (ahtReadOk || sgpReadOk || pmOk) {
     HTTPClient http;
     http.begin(raspiUrl);
     http.setTimeout(3000);
@@ -288,21 +354,21 @@ void loop() {
     String payload = "{";
     payload += "\"temp_in\":"    + (ahtReadOk ? String(temp, 1) : String("null")) + ",";
     payload += "\"hum_in\":"     + (ahtReadOk ? String(hum, 1)  : String("null")) + ",";
-    payload += "\"eco2\":"       + (ensReadOk ? String(eco2)    : String("null")) + ",";
-    payload += "\"tvoc\":"       + (ensReadOk ? String(tvoc)    : String("null")) + ",";
-    payload += "\"aqi\":"        + (ensReadOk ? String(aqi)     : String("null")) + ",";
-    payload += "\"ens_status\":" + (ensReadOk ? String(validity): String("null")) + ",";
+    payload += "\"eco2\":"       + (sgpReadOk ? String(eco2)    : String("null")) + ",";
+    payload += "\"tvoc\":"       + (sgpReadOk ? String(tvoc)    : String("null")) + ",";
+    payload += "\"aqi\":"        + (sgpReadOk ? String(aqi)     : String("null")) + ",";
+    payload += "\"ens_status\":" + (sgpReadOk ? String(status)  : String("null")) + ",";
     payload += "\"pm25\":"       + (pmOk      ? String(pm25)    : String("null"));
     payload += "}";
 
     int httpCode = http.POST(payload);
-    Serial.printf("Kirim -> suhu=%.1fC lembap=%.1f%% eCO2=%u TVOC=%u AQI=%u st=%u pm25=%d  HTTP=%d\n",
-                  temp, hum, eco2, tvoc, aqi, validity, pm25, httpCode);
+    Serial.printf("Kirim -> suhu=%.1fC lembap=%.1f%% eCO2=%u TVOC=%u AQI=%u st=%u sgp=%s pm25=%d  HTTP=%d\n",
+                  temp, hum, eco2, tvoc, aqi, status, sgpReadOk ? "ok" : "gagal", pm25, httpCode);
     http.end();
 
     if (httpCode <= 0) resolveRaspi();
   } else {
-    Serial.println("AHT21, ENS160, dan PM2.5 semua gagal baca, skip kirim siklus ini");
+    Serial.println("AHT21, SGP30, dan PM2.5 semua gagal baca, skip kirim siklus ini");
   }
 
   delay(SEND_INTERVAL_MS);
